@@ -1,7 +1,7 @@
 // Keeps the whole app on the phone, so it opens instantly and offline.
 // Change the number whenever any file changes.
-const CACHE = 'soft75-app-5';
-const FILES = ['./', 'app.js', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
+const CACHE = 'soft75-app-6';
+const FILES = ['./', 'app.js', 'manifest.webmanifest', 'icon75-180.png', 'icon75-192.png', 'icon75-512.png'];
 self.addEventListener('install', e => e.waitUntil(
   caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, {cache: 'reload'})))).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(

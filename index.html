@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>75 Soft</title>
-<meta name="claude:search" content="A phone-sized habit tracker for the 75 Soft challenge. Tick off a workout, eating well, water and reading each day, keep track of the current book, add notes and progress pictures, and see all 75 days on one screen. A sun climbs over layered hills as the days pass, in blue, green or black and white. Also known as a 75 day challenge or streak tracker.">
+<meta name="claude:search" content="A phone-sized habit tracker for the 75 Soft challenge. Tick off a workout, eating well, water and reading each day, keep track of the current book, log body weight and see it as a line graph, add notes and progress pictures, and see all 75 days on one screen. A sun climbs over layered hills as the days pass, in blue, green or black and white. Also known as a 75 day challenge or streak tracker.">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -11,8 +11,8 @@
 <meta name="apple-mobile-web-app-title" content="75 Soft">
 <meta name="theme-color" content="#12427a">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="apple-touch-icon" href="icon-180.png">
-<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon75-180.png">
+<link rel="icon" href="icon75-192.png">
 <style>
 :root{color-scheme:light dark;
 --page:light-dark(#ffffff,#0a1420);--soft:light-dark(#eaf3fb,#162638);--ink:light-dark(#0e2540,#e6f0fa);--quiet:light-dark(#4d6580,#9db4cb);--accent:light-dark(#1762b3,#7cbcf5);--on:light-dark(#ffffff,#06182b);--part:light-dark(#a9cdef,#2f5f8e);--sky1:light-dark(#12427a,#071424);--sky2:light-dark(#2d7cc2,#123a63);--sky3:light-dark(#74b4e4,#2a689f);--sun:light-dark(#ffffff,#e6f2fd);--far:light-dark(#4089c8,#1f5080);--mid:light-dark(#1f5f9f,#143a60);--near:light-dark(#0e335c,#0a2039);--num:light-dark(#0e335c,#0a2039);
@@ -90,6 +90,23 @@ input[type=date]{max-width:60%;-webkit-appearance:none;appearance:none;min-heigh
 input[type=file]{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
 label:focus-within{outline:3px solid var(--ink);outline-offset:2px}
 
+#weighCard{gap:14px}#weighText{flex:1;font-size:17px;line-height:1.3}#weighText b{font-weight:600}
+#weighBox{flex:none;display:flex;align-items:center;gap:6px;background:var(--page);border-radius:99px;padding:0 16px 0 6px;color:var(--quiet);font-weight:600}
+#weigh{width:74px;min-height:44px;border:0;background:none;text-align:right;font-weight:700;font-size:19px;color:var(--ink);outline:0;font-variant-numeric:tabular-nums}#weigh::placeholder{color:var(--quiet);opacity:.6;font-weight:600}
+#wNow{font-size:46px;font-weight:700;line-height:1.1;margin-top:6px}#wNow span{font-size:20px;color:var(--quiet);margin-left:6px}
+#plot{position:relative;margin-top:26px}
+#chart{display:block;width:100%;height:210px;overflow:visible;border-radius:12px;touch-action:pan-y;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+#chart text{fill:var(--quiet);font-size:13px;font-variant-numeric:tabular-nums}
+#chart .rule{stroke:var(--soft);stroke-width:1.500}
+#chart .line{fill:none;stroke:var(--accent);stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+#chart .dot{fill:var(--accent);stroke:var(--page);stroke-width:3}
+#chart .cross{stroke:var(--quiet);stroke-width:1.500}
+#chart.draw .line{stroke-dasharray:1;animation:trace .9s ease-out}#chart.draw .area,#chart.draw .last{animation:show .5s .5s both}
+@keyframes trace{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}@keyframes show{from{opacity:0}}
+#tip{position:absolute;top:-6px;left:0;background:var(--ink);color:var(--page);border-radius:14px;padding:6px 12px;text-align:center;white-space:nowrap;pointer-events:none}#tip b{display:block;font-size:17px;line-height:1.25}#tip small{color:inherit;opacity:.8;font-size:13px}
+summary{min-height:44px;display:flex;align-items:center;color:var(--accent);font-weight:600;font-size:15px;cursor:pointer;touch-action:pan-y}summary::after{content:"›";margin-left:6px;transition:transform .2s}[open]>summary::after{transform:rotate(90deg)}summary::-webkit-details-marker{display:none}
+#wList div{display:flex;align-items:center;gap:12px;min-height:48px;border-top:1px solid var(--soft)}#wList span{flex:1}#wList button{min-height:44px;padding:0 4px;color:var(--accent);font-weight:600;font-size:15px}
+
 #bar{position:fixed;inset:auto 0 0;background:var(--page);border-top:1px solid var(--soft);padding-bottom:var(--bottom);z-index:2}
 #bar>div{display:flex}
 #bar button{flex:1;min-height:56px;display:grid;justify-items:center;align-content:center;gap:2px;font-size:13px;font-weight:600;color:var(--quiet)}
@@ -155,15 +172,20 @@ dialog img{flex:1;min-height:0;width:100%;object-fit:contain;padding-bottom:var(
       <div class="row" style="margin-top:12px"><button class="pill" id="w0"></button><span style="flex:1"></span><button class="pill on" id="w1"></button><button class="pill on" id="w2"></button></div></div>
     <div class="card"><div class="row"><button class="hit" id="h-read"></button></div>
       <div class="row" style="margin-top:12px"><input type="text" id="book" aria-label="Book you're reading" placeholder="What are you reading?" maxlength="200" autocomplete="off" autocapitalize="words" enterkeyhint="done"><button class="pill on" id="bookDone">Finished</button></div></div>
+    <label class="card row" id="weighCard" for="weigh"><span class="tick"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="4"/><path d="M8 11a4.500 4.500 0 0 1 8 0zM12 11l1.500-2.500"/></svg></span><span id="weighText"><b>Weight</b><small id="weighHint"></small></span><span id="weighBox"><input type="text" id="weigh" inputmode="decimal" autocomplete="off" enterkeyhint="done" maxlength="6" aria-describedby="weighHint"><span id="weighUnit"></span></span></label>
     <div class="card"><div class="row" style="justify-content:space-between"><b style="font-size:17px">Progress picture<small>Optional, and kept on this phone</small></b><label class="pill">Add<input type="file" id="addA" accept="image/*" multiple></label></div><div class="strip" id="strip"></div></div>
     <textarea id="note" aria-label="Note about the day" placeholder="Add a note about the day"></textarea>
   </div>
 </div>
 
-<div class="view page" id="progress" hidden><h1>Progress</h1><div class="figs" id="figs"></div><div id="grid"></div><div class="bars" id="bars"></div><div class="set" id="shelf"><h2>Books</h2><div class="set" id="books"></div></div></div>
+<div class="view page" id="progress" hidden><h1>Progress</h1><div class="figs" id="figs"></div><section id="weight" aria-labelledby="wTitle"><h2 id="wTitle">Weight</h2><p id="wNow"></p><small id="wSince"></small>
+  <div id="plot"><svg id="chart" tabindex="0" role="img"></svg><div id="tip" hidden><b></b><small></small></div></div>
+  <details id="wAll"><summary>All weigh-ins</summary><div id="wList"></div></details></section>
+<div id="grid"></div><div class="bars" id="bars"></div><div class="set" id="shelf"><h2>Books</h2><div class="set" id="books"></div></div></div>
 <div class="view page" id="pictures" hidden><div class="head"><h1>Pictures</h1><label class="pill" id="addWrap">Add<input type="file" id="addB" accept="image/*" multiple></label></div><div id="gallery" style="display:grid;gap:26px"></div></div>
 <div class="view page" id="settings" hidden><h1>Settings</h1>
   <div class="set"><div class="card row"><span>Water in</span><span class="row"><button class="pill" id="u-l">Litres</button><button class="pill" id="u-oz">Ounces</button></span></div>
+  <div class="card row"><span>Weight in</span><span class="row"><button class="pill" id="u-lb">Pounds</button><button class="pill" id="u-kg">Kilograms</button></span></div>
   <label class="card row" for="moveDate">Day 1 <input type="date" id="moveDate"></label><small>What you've ticked off stays with its date if you move day 1.</small></div>
   <div class="card set"><b>Color</b><div class="row" id="colors" style="flex-wrap:wrap;justify-content:flex-start"><button class="pill" data-c="blue"><i class="dot" style="background:#2d7cc2"></i>Blue</button><button class="pill" data-c="green"><i class="dot" style="background:#3a8a63"></i>Green</button><button class="pill" data-c="mono"><i class="dot" style="background:#6a6a6f"></i>Mono</button></div></div>
   <div class="set" id="backupSet"><button class="card wide" id="backup" style="font-weight:600;color:var(--accent)">Make a backup</button>

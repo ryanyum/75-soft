@@ -26,11 +26,15 @@ function cleanRound(r, old) {
   return {start: r.start, days};
 }
 const cleanBook = b => b && typeof b.title === 'string' && b.title.trim() ? {title: b.title.slice(0, 200), from: num(b.from, 1e6), to: num(b.to, 1e6)} : null;
+const MIN_G = 2e4, MAX_G = 6e5;                       // 20 to 600 kg
+const cleanWeights = w => Object.fromEntries(Object.entries(w && typeof w === 'object' ? w : {}).filter(([k, g]) => /^\d+$/.test(k) && Number.isFinite(g) && g >= MIN_G && g <= MAX_G));
 const COLORS = ['blue', 'green', 'mono'];
 const clean = s => ({v: 2, t: num(s.t, 1e15), round: cleanRound(s.round, !(s.v >= 2)), past: (Array.isArray(s.past) ? s.past : []).map(r => cleanRound(r, !(s.v >= 2))).filter(Boolean),
   unit: s.unit === 'l' ? 'l' : 'oz', color: COLORS.includes(s.color) ? s.color : 'blue',
-  book: cleanBook(s.book), books: (Array.isArray(s.books) ? s.books : []).map(cleanBook).filter(Boolean)});
-let S = {v: 2, t: 0, round: null, past: [], unit: 'oz', color: 'blue', book: null, books: []};  // books belong to no round, so starting over keeps them
+  book: cleanBook(s.book), books: (Array.isArray(s.books) ? s.books : []).map(cleanBook).filter(Boolean),
+  weights: cleanWeights(s.weights), wunit: s.wunit === 'kg' ? 'kg' : 'lb'});
+let S = {v: 2, t: 0, round: null, past: [], unit: 'oz', color: 'blue', book: null, books: [],  // books and weights belong to no round, so starting over keeps them
+  weights: {}, wunit: 'lb'};                           // day number: grams
 let trouble = '';
 function load() {
   let raw = null;
@@ -182,6 +186,7 @@ function drawToday() {
   row('water', `Drink ${u.goalName} of water`, u.show(d.water) + ' so far', did(d, 'water'));
   row('read', 'Read 10 pages', 'Any book you like', !!d.read);
   drawBook();
+  drawWeigh();
   text('w0', 'Undo ' + u.name[0]); $('w0').disabled = !d.water; text('w1', '+ ' + u.name[0]); text('w2', '+ ' + u.name[1]);
   if ($('note').value !== d.note) $('note').value = d.note;
   const html = shots(S.round, sel, d);
@@ -208,6 +213,72 @@ function drawShelf() {
     return card;
   }));
 }
+/* ---------- weight ---------- */
+const GRAMS = {lb: 453.59237, kg: 1000};
+const inUnit = g => g / GRAMS[S.wunit];
+const show1 = v => (Math.round(v * 10) / 10).toLocaleString(undefined, {maximumFractionDigits: 1, useGrouping: false});
+const weighIns = () => Object.keys(S.weights).map(Number).sort((a, b) => a - b).map(day => ({day, v: inUnit(S.weights[day])}));
+const change = (a, b) => { const d = Math.round(b * 10) / 10 - Math.round(a * 10) / 10, s = show1(Math.abs(d)); return s === '0' ? 'No change' : `${d < 0 ? '−' : '+'}${s} ${S.wunit}`; };
+const parseWeight = t => { const s = t.trim().replace(',', '.'), g = /^\d+(\.\d*)?$/.test(s) ? Math.round(+s * GRAMS[S.wunit]) : NaN; return g >= MIN_G && g <= MAX_G ? g : null; };
+function weighHint() {
+  const day = S.round.start + sel, all = weighIns(), mine = all.find(w => w.day === day), first = all[0];
+  text('weighHint', !mine ? (sel === todayIdx() ? 'What do you weigh today?' : 'What did you weigh?') : first.day === day ? 'First weigh-in saved' : `Saved. ${change(first.v, mine.v)} since ${shortDate(first.day)}`);
+}
+function drawWeigh() {
+  const day = S.round.start + sel, g = S.weights[day], v = g ? show1(inUnit(g)) : '';
+  if (document.activeElement !== $('weigh') || $('weigh').dataset.day !== String(day)) $('weigh').value = v;
+  $('weigh').dataset.day = day;
+  const before = weighIns().filter(w => w.day < day).pop();
+  $('weigh').placeholder = before ? show1(before.v) : '0';
+  text('weighUnit', S.wunit); weighHint();
+}
+/* A curve through every point that never bulges past them (monotone cubic). */
+function curve(p) {
+  const n = p.length, m = [], s = [];
+  for (let i = 0; i < n - 1; i++) s[i] = (p[i + 1][1] - p[i][1]) / (p[i + 1][0] - p[i][0]);
+  for (let i = 0; i < n; i++) m[i] = i === 0 ? s[0] : i === n - 1 ? s[n - 2] : s[i - 1] * s[i] <= 0 ? 0 : 2 * s[i - 1] * s[i] / (s[i - 1] + s[i]);
+  const f = x => x.toFixed(2);
+  return p.slice(1).reduce((d, [x, y], i) => { const [a, b] = p[i], h = (x - a) / 3; return d + `C${f(a + h)} ${f(b + m[i] * h)} ${f(x - h)} ${f(y - m[i + 1] * h)} ${f(x)} ${f(y)}`; }, `M${f(p[0][0])} ${f(p[0][1])}`);
+}
+let pts = [], picked = -1;
+function drawWeight(animate) {
+  const all = weighIns(), n = all.length, svg = $('chart');
+  $('plot').hidden = $('wAll').hidden = $('wNow').hidden = !n;
+  hideTip();
+  if (!n) { pts = []; text('wSince', 'Add your weight on the Today screen and your graph starts here.'); return; }
+  const first = all[0], last = all[n - 1];
+  $('wNow').innerHTML = `${show1(last.v)}<span>${S.wunit}</span>`;
+  text('wSince', n === 1 ? `Logged ${shortDate(last.day)}. Your line starts with the next one.` : `${change(first.v, last.v)} since ${shortDate(first.day)}`);
+  const W = svg.clientWidth, H = 210, top = 34, bottom = H - 30, left = 4, right = W - 46;
+  if (!W) return;
+  // round gridline steps that leave the line some room
+  let lo = Math.min(...all.map(w => w.v)), hi = Math.max(...all.map(w => w.v));
+  const mid = (lo + hi) / 2, span = Math.max((hi - lo) * 1.15, 4), step = [1, 2, 5, 10, 20, 50, 100, 200, 500].find(s => span / s <= 4) || 1000;
+  lo = Math.floor((mid - span / 2) / step) * step; hi = Math.ceil((mid + span / 2) / step) * step;
+  const X = d => n === 1 ? (left + right) / 2 : left + 6 + (d - first.day) / (last.day - first.day) * (right - left - 12), Y = v => bottom - (v - lo) / (hi - lo) * (bottom - top);
+  pts = all.map(w => ({...w, x: X(w.day), y: Y(w.v)}));
+  let g = '';
+  for (let t = lo; t <= hi + 1e-9; t += step) g += `<line class="rule" x1="${left}" x2="${right}" y1="${Y(t)}" y2="${Y(t)}"/><text x="${W}" y="${Y(t) + 4.5}" text-anchor="end">${show1(t)}</text>`;
+  const end = pts[n - 1];
+  if (n > 1) {
+    const d = curve(pts.map(p => [p.x, p.y]));
+    g += `<defs><linearGradient id="fade" x1="0" x2="0" y1="0" y2="1"><stop offset="0" style="stop-color:var(--accent);stop-opacity:.28"/><stop offset="1" style="stop-color:var(--accent);stop-opacity:0"/></linearGradient></defs>
+      <path class="area" fill="url(#fade)" d="${d}L${end.x} ${bottom}L${pts[0].x} ${bottom}Z"/><path class="line" pathLength="1" d="${d}"/>
+      <text x="${left}" y="${H - 6}">${shortDate(first.day)}</text><text x="${right}" y="${H - 6}" text-anchor="end">${shortDate(last.day)}</text>`;
+  } else g += `<text x="${end.x}" y="${H - 6}" text-anchor="middle">${shortDate(last.day)}</text>`;
+  svg.innerHTML = g + `<circle class="dot last" cx="${end.x}" cy="${end.y}" r="7"/><g id="pick" hidden><line class="cross" y1="${top - 4}" y2="${bottom}"/><circle class="dot" r="7"/></g>`;
+  svg.setAttribute('aria-label', `Weight over time: ${n} weigh-in${n > 1 ? 's' : ''}, from ${show1(first.v)} to ${show1(last.v)} ${S.wunit}. Use the arrow keys to step through.`);
+  svg.classList.toggle('draw', !!animate);
+  $('wList').innerHTML = pts.map(p => `<div><span>${label(p.day)}</span><b>${show1(p.v)} ${S.wunit}</b><button data-w="${p.day}" aria-label="Remove ${shortDate(p.day)}">Remove</button></div>`).reverse().join('');
+}
+function hideTip() { picked = -1; $('tip').hidden = true; $('pick')?.setAttribute('hidden', ''); }
+function showTip(i) {
+  const p = pts[i], t = $('tip'), k = $('pick'); if (!p) return;
+  picked = i; k.removeAttribute('hidden');
+  k.children[0].setAttribute('x1', p.x); k.children[0].setAttribute('x2', p.x); k.children[1].setAttribute('cx', p.x); k.children[1].setAttribute('cy', p.y);
+  t.children[0].textContent = `${show1(p.v)} ${S.wunit}`; t.children[1].textContent = shortDate(p.day); t.hidden = false;
+  t.style.transform = `translate(${Math.min(Math.max(p.x - t.offsetWidth / 2, 0), $('plot').clientWidth - t.offsetWidth)}px,${p.y < 62 ? p.y + 24 : -14}px)`;
+}
 function stats() {
   let best = 0, run = 0, n = 0, streak = 0, i = cur();
   for (let k = 0; k < LEN; k++) { if (full(log(k))) { n++; best = Math.max(best, ++run); } else run = 0; }
@@ -224,6 +295,7 @@ function drawProgress() {
     let n = 0; for (let i = 0; i < days; i++) n += did(log(i), h);
     return `<div><p>${t}<span>${n} of ${days} days</span></p><i style="--w:${days ? n / days * 100 : 0}%"></i></div>`; }).join('');
   drawShelf();
+  drawWeight(true);
 }
 function drawPictures() {
   const all = r => Object.keys(r.days).map(Number).sort((a, b) => a - b).flatMap(k => r.days[k].photos.map(id => {
@@ -238,6 +310,7 @@ function drawPictures() {
 function drawSettings() {
   $('u-l').setAttribute('aria-pressed', S.unit === 'l'); $('u-oz').setAttribute('aria-pressed', S.unit === 'oz');
   for (const b of $('colors').children) b.setAttribute('aria-pressed', b.dataset.c === S.color);
+  $('u-lb').setAttribute('aria-pressed', S.wunit === 'lb'); $('u-kg').setAttribute('aria-pressed', S.wunit === 'kg');
   $('moveDate').value = iso(S.round.start); $('moveDate').max = iso(today + 60);
   $('backupSet').hidden = framed;
 }
@@ -285,6 +358,31 @@ tap('rest', () => {
   for (let i = a; i < Math.min(a + 7, LEN); i++) if (i !== sel && log(i).move === 2) return toast(`You took this week's recovery on day ${i + 1}. You get one in every 7 days.`);
   edit(d => d.move = 2);
 });
+tap('u-lb', () => { S.wunit = 'lb'; save(); }); tap('u-kg', () => { S.wunit = 'kg'; save(); });
+$('weigh').oninput = () => {                           // saved as soon as it's a believable weight
+  const g = parseWeight($('weigh').value), day = +$('weigh').dataset.day;
+  if (g && day <= today) { S.weights[day] = g; save(); weighHint(); }
+};
+$('weigh').onchange = () => {
+  const day = +$('weigh').dataset.day, t = $('weigh').value;
+  if (!t.trim()) { delete S.weights[day]; save(); }
+  else if (!parseWeight(t)) toast("That doesn't look like a weight. Try something like " + (S.wunit === 'kg' ? '72.5' : '160.5') + '.');
+  const g = S.weights[S.round.start + sel]; $('weigh').value = g ? show1(inUnit(g)) : '';
+  drawWeigh();
+};
+$('weigh').onkeydown = e => { if (e.key === 'Enter') $('weigh').blur(); };
+const nearest = e => { const x = e.clientX - $('chart').getBoundingClientRect().left; let b = 0; pts.forEach((p, i) => { if (Math.abs(p.x - x) < Math.abs(pts[b].x - x)) b = i; }); showTip(b); };
+$('chart').onpointerdown = $('chart').onpointermove = nearest;
+$('chart').onpointerleave = $('chart').onpointercancel = $('chart').onblur = hideTip;
+$('chart').onkeydown = e => {
+  const d = {ArrowLeft: -1, ArrowRight: 1}[e.key]; if (!d || !pts.length) return;
+  e.preventDefault(); showTip(picked < 0 ? pts.length - 1 : Math.min(Math.max(picked + d, 0), pts.length - 1));
+};
+$('wList').onclick = e => {                            // first tap asks, second removes
+  const b = e.target.closest('[data-w]'); if (!b) return;
+  if (b.textContent === 'Remove') { b.textContent = 'Tap again'; setTimeout(() => { b.textContent = 'Remove'; }, 4000); return; }
+  delete S.weights[b.dataset.w]; save(); drawWeight();
+};
 $('book').oninput = () => {
   const t = $('book').value;
   S.book = t.trim() ? {title: t, from: S.book?.from ?? today, to: 0} : null;
@@ -366,6 +464,7 @@ async function restore(input) {
     if (S.round) next.past.push(S.round);              // what was here is kept as an earlier round
     const same = b => next.books.some(x => x.title === b.title && x.from === b.from && x.to === b.to);
     next.books.push(...S.books.filter(b => !same(b))); next.book ||= S.book;
+    next.weights = {...S.weights, ...next.weights};
     const before = S; S = next;
     if (!save()) { S = before; return; }
     sel = cur(); go('today'); toast('Your backup is back.');
@@ -381,6 +480,7 @@ addEventListener('pageshow', tick);
 addEventListener('storage', e => { if (e.key === KEY && e.newValue) { load(); sel = Math.min(sel, cur()); render(); } });
 
 render();
+addEventListener('resize', () => { if (view === 'progress' && S.round) drawWeight(); });
 checkMirror();
 if (!framed && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 }
